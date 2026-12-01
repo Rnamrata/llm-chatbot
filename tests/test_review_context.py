@@ -274,3 +274,50 @@ def test_line_numbers_are_read_from_how_people_write_them():
     assert lines_named_in('Lines 20-24 and line 73') == [20, 24, 73]
     assert lines_named_in('lines 3 and 7') == [3, 7]
     assert lines_named_in('the page method') == []
+
+
+# ---------- a source link only for an answer about its topic ----------
+
+SQL_CARD = {'line': 27, 'source': 'OWASP SQL Injection Prevention', 'url': 'https://owasp.org/sql',
+            'id': 'sql-injection', 'title': 'SQL built from input'}
+DEFAULT_CARD = {'line': 23, 'source': 'Python docs: Default argument values', 'url': 'https://docs.python.org/defaults',
+                'id': 'mutable-default', 'title': 'Mutable default argument'}
+
+
+def _cards(*cards):
+    return [Document(page_content='', metadata={'type': 'review_findings', 'cards': list(cards)})]
+
+
+def test_no_link_for_a_line_when_the_answer_is_about_another_findings_topic():
+    from src.modules.review_context import with_card_sources
+    # The inventory_service.py case: asked about line 27's (false) SQL finding, the model talked about
+    # the mutable default on line 23, and the SQL card's link was added anyway
+    answer = ('No, the finding on line 27 is not a false alarm. The issue is that the `history` parameter is a '
+              'mutable default argument, which can lead to unexpected behavior.')
+
+    assert with_card_sources(answer, 'Is the finding on line 27 a false alarm?', _cards(SQL_CARD, DEFAULT_CARD)) == answer
+
+
+def test_an_answer_that_is_only_code_keeps_its_link():
+    from src.modules.review_context import with_card_sources
+    answer = 'Replace line 27 with:\n```python\ncursor.execute("SELECT * FROM t WHERE name = ?", (name,))\n```'
+
+    assert with_card_sources(answer, 'How do I fix line 27?', _cards(SQL_CARD, DEFAULT_CARD)).endswith(
+        'Source:\n- [OWASP SQL Injection Prevention](https://owasp.org/sql)')
+
+
+def test_an_answer_about_both_topics_keeps_the_link():
+    from src.modules.review_context import with_card_sources
+    answer = 'This SQL query is safe, but the mutable default argument on line 23 is a real problem.'
+
+    assert 'https://owasp.org/sql' in with_card_sources(answer, 'line 27?', _cards(SQL_CARD, DEFAULT_CARD))
+
+
+def test_cards_carry_their_topic_for_this_check():
+    import json
+    from src.modules.review_context import card_sources
+
+    why = {'id': 'sql-injection', 'title': 'SQL built from input', 'reason': 'r', 'source': 'OWASP', 'url': 'https://o'}
+    [card] = card_sources([{'line': 3, 'why_json': json.dumps(why)}])
+
+    assert card == {'line': 3, 'source': 'OWASP', 'url': 'https://o', 'id': 'sql-injection', 'title': 'SQL built from input'}
