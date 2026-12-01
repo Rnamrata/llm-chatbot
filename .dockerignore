@@ -1,0 +1,12 @@
+# Data and settings come in at run time (mounted folders, env_file), never baked into the image
+.git
+.venv
+.env
+chroma_db*
+data
+uploads
+logs
+__pycache__
+*.pyc
+.pytest_cache
+.DS_Store
