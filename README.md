@@ -169,6 +169,8 @@ cp .env.example .env
 
 ## 🚀 Quick Start
 
+To run it in a container instead, together with Lens, see "In containers" in the [Lens README](https://github.com/Rnamrata/chatbot-frontend#in-containers-kiri-or-docker). The `Dockerfile` here installs PyTorch's CPU-only build for Whisper; Ollama stays on the host.
+
 Start Ollama before the Flask server — the server depends on it being up:
 
 ```bash
