@@ -20,6 +20,7 @@ A production-ready **Retrieval-Augmented Generation (RAG)** chatbot system that 
 - [Project Structure](#-project-structure)
 - [Usage Examples](#-usage-examples)
 - [Testing](#-testing)
+- [Limitations](#-limitations)
 - [Troubleshooting](#-troubleshooting)
 - [Performance Tips](#-performance-tips)
 - [Contributing](#-contributing)
@@ -447,6 +448,17 @@ python scripts/smoke_test.py
 Use Postman, cURL, or Python requests to test endpoints. See [Usage Examples](#-usage-examples).
 
 ---
+
+## 🧭 Limitations
+
+Everything runs on small local models, so answers are useful but not always right. The main limits:
+
+- **Search reads passages, not whole sources.** An answer comes from the 8 best-matching passages, so a detail elsewhere in a long book can be missed. "Summarize this" gives an overview of the main topics, not a chapter-by-chapter summary.
+- **The document model can mix things up.** `llama3.2` or `gemma3:4b` sometimes blends passages, credits something to the wrong person or company, or fills a gap with a guess, more often when a chat has several sources. Check facts that matter.
+- **Video transcripts are approximate.** Whisper `base` often mishears names and terms, and a transcript doesn't mark speakers or sponsor segments, so an ad can be taken for the content.
+- **Web pages:** cleaning removes most menus and footers but not on every site, and some sites refuse to be read.
+- **Ask Lens explains the review it is given.** `qwen2.5-coder:7b` tends to agree with a finding, even a wrong one, and can describe a nearby line instead of the one asked about. The source link under an answer is sometimes missing.
+- **One local server.** There are no user accounts. Ollama answers one request at a time, so a chat answer can wait behind an overview being written, and the first answer after a pause is slower while the model loads.
 
 ## 🐛 Troubleshooting
 
