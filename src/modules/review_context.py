@@ -73,13 +73,39 @@ def lines_named_in(text):
 
 
 def card_sources(findings):
-    """Each finding's line with the source its card cites: [{'line', 'source', 'url'}]"""
+    """Each finding's line with the source its card cites, and the card's topic: [{'line', 'source', 'url', 'id', 'title'}]"""
     cards = []
     for f in findings:
         why = parse_why(f.get('why_json'))
         if why and why.get('source') and f.get('line'):
-            cards.append({'line': f['line'], 'source': why['source'], 'url': why.get('url') or ''})
+            cards.append({'line': f['line'], 'source': why['source'], 'url': why.get('url') or '',
+                          'id': why.get('id') or '', 'title': why.get('title') or ''})
     return cards
+
+
+# Words too general to tell one card's topic from another's ("File or connection never closed")
+_TOPIC_STOPWORDS = {
+    'from', 'with', 'into', 'that', 'this', 'than', 'used', 'uses', 'code', 'text', 'value', 'values', 'outside',
+    'without', 'anyway', 'before', 'after', 'while', 'several', 'never', 'instead', 'built', 'missing', 'changes',
+    'compared', 'something', 'check', 'checks', 'switched', 'kept',
+}
+
+
+def _topic_words(card):
+    """The words that name a card's topic: its id's parts and its title's distinctive words"""
+    text = f"{card.get('id', '')} {card.get('title', '')}".lower()
+    return {w for w in re.findall(r'[a-z]+', text) if len(w) >= 3 and w not in _TOPIC_STOPWORDS}
+
+
+def _about_another_topic(answer, card, cards):
+    """
+    Whether the answer talks about another finding's topic and not this card's. An answer
+    that names no topic (only code, say) is given the benefit of the doubt.
+    """
+    words = set(re.findall(r'[a-z]+', answer.lower().replace('-', ' ')))
+    if _topic_words(card) & words:
+        return False
+    return any(other.get('id') != card.get('id') and _topic_words(other) & words for other in cards)
 
 
 def with_card_sources(answer, question, docs):
@@ -88,7 +114,8 @@ def with_card_sources(answer, question, docs):
 
     The model was asked to cite them and mostly didn't, so Lens adds them itself:
     the findings on the lines the question names or, when it names none, the
-    lines the answer talks about. A source the answer already links is not repeated.
+    lines the answer talks about. A source the answer already links is not repeated,
+    and none is added when the answer is about another finding's topic instead.
     """
     cards = next((d.metadata.get('cards') for d in docs if d.metadata.get('type') == 'review_findings'), None)
     if not cards:
@@ -99,8 +126,11 @@ def with_card_sources(answer, question, docs):
     for line in lines:
         for card in cards:
             pair = (card['source'], card['url'])
-            if card['line'] == line and pair not in sources and (card['url'] or card['source']) not in answer:
-                sources.append(pair)
+            if card['line'] != line or pair in sources or (card['url'] or card['source']) in answer:
+                continue
+            if _about_another_topic(answer, card, cards):
+                continue
+            sources.append(pair)
     if not sources:
         return answer
 
