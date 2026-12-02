@@ -439,6 +439,9 @@ pytest
 The same tests run on every pull request and push to `master` through GitHub Actions
 (`.github/workflows/ci.yml`, Python 3.12). CI does not install Whisper or PyTorch, because
 the speech model is loaded the first time a YouTube upload needs it and no test transcribes audio.
+CI also builds the Docker image and smoke-tests it (`scripts/docker-smoke-test.sh`). After a merge
+into `master` it publishes the image for amd64 and arm64 as `ghcr.io/rnamrata/llm-chatbot:edge`;
+a version tag such as `v0.1.0` also publishes `0.1.0`, `0.1` and `latest`.
 
 ### Manual Smoke Test (needs Ollama + this server running)
 ```bash
