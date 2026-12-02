@@ -5,12 +5,14 @@ on:
     branches: [master]
   push:
     branches: [master]
+    tags: ['v*.*.*']          # a release: v0.2.0 publishes the image as 0.2.0, 0.2 and latest
   workflow_dispatch:
 
-# Cancel an older run of the same branch when a newer push arrives.
+# A newer push to a pull request cancels that pull request's older run. A run on master or on a
+# tag is never cancelled, so a publish always finishes.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -41,4 +43,98 @@ jobs:
 
       - name: Test
         run: python -m pytest -q
-        
+
+  docker:
+    name: docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # `load` keeps the image on the runner so the smoke test can start it. The layers are cached,
+      # so the publish job builds the same amd64 image from the cache instead of again.
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: llm-chatbot:ci
+          provenance: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Starts the image and checks it answers. `bash` is used so the script needs no executable bit.
+      - name: Smoke test the image
+        run: bash scripts/docker-smoke-test.sh llm-chatbot:ci
+
+  # Publishes the image to GitHub's container registry, only after the tests and the image check
+  # passed, and only for a push to master (tag: edge) or a version tag (1.2.3, 1.2, latest).
+  # A pull request never publishes. Only this job may write packages.
+  publish:
+    name: publish image
+    needs: [test, docker]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60       # the arm64 half is built under emulation, which is slow
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      # Registry names must be lower case, and the owner name is not.
+      - name: Work out the image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: Set up QEMU (to build the arm64 image)
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to the registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Work out tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=edge,branch=master
+            type=sha
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=llm-chatbot
+            org.opencontainers.image.description=Flask RAG chatbot (Lens's server): document chats, source overviews and Ask Lens, with Ollama on the host
+
+      # amd64 comes from the cache of the tested build; arm64 (Apple Silicon, ARM servers) is built here.
+      - name: Build and push the image
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+      # Pulls what was really published (by its digest) and runs the same smoke test on it.
+      - name: Smoke test the published image
+        run: |
+          docker pull "${IMAGE}@${{ steps.push.outputs.digest }}"
+          bash scripts/docker-smoke-test.sh "${IMAGE}@${{ steps.push.outputs.digest }}"
