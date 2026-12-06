@@ -313,6 +313,43 @@ def test_an_answer_about_both_topics_keeps_the_link():
     assert 'https://owasp.org/sql' in with_card_sources(answer, 'line 27?', _cards(SQL_CARD, DEFAULT_CARD))
 
 
+FLOAT_CARD = {'line': 77, 'source': 'Python docs: Floating point arithmetic', 'url': 'https://docs.python.org/float',
+              'id': 'float-equality', 'title': 'Decimal amounts compared with =='}
+UNUSED_CARD = {'line': 3, 'source': 'Ruff: unused-import', 'url': 'https://docs.astral.sh/ruff/unused',
+               'id': 'unused-code', 'title': 'Unused import or variable'}
+ANY_CARD = {'line': 9, 'source': 'TypeScript handbook: any', 'url': 'https://ts.org/any',
+            'id': 'any-type', 'title': 'The any type'}
+OFF_BY_ONE_CARD = {'line': 12, 'source': 'CWE-193', 'url': 'https://cwe.mitre.org/193',
+                   'id': 'off-by-one', 'title': 'One step past the end'}
+
+
+def test_words_in_the_answers_code_dont_count_as_another_topic():
+    from src.modules.review_context import with_card_sources
+    # The orderCart line 77 case: the fix's code block says "import", a word of the unused-code card,
+    # so the float-equality link was dropped
+    answer = ('Comparing money with == can fail because of rounding. Compare with a tolerance:\n'
+              '```python\nimport math\nif math.isclose(total, 10.0):\n```\n'
+              'This treats `9.999999` and `10.0` as the same.')
+
+    assert with_card_sources(answer, 'How do I fix line 77?', _cards(FLOAT_CARD, UNUSED_CARD)).endswith(
+        'Source:\n- [Python docs: Floating point arithmetic](https://docs.python.org/float)')
+
+
+def test_one_shared_everyday_word_is_not_another_topic():
+    from src.modules.review_context import with_card_sources
+    answer = 'The total can be wrong by a cent, so one comparison at the end of the loop can fail.'
+
+    result = with_card_sources(answer, 'Why is line 77 flagged?', _cards(FLOAT_CARD, ANY_CARD, OFF_BY_ONE_CARD))
+    assert 'https://docs.python.org/float' in result
+
+
+def test_two_words_of_another_topic_in_the_prose_still_drop_the_link():
+    from src.modules.review_context import with_card_sources
+    answer = 'Line 77 is fine. The real problem is the unused import at the top of the file.'
+
+    assert with_card_sources(answer, 'Is line 77 a problem?', _cards(FLOAT_CARD, UNUSED_CARD)) == answer
+
+
 def test_cards_carry_their_topic_for_this_check():
     import json
     from src.modules.review_context import card_sources
