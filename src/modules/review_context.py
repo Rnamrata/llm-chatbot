@@ -83,12 +83,18 @@ def card_sources(findings):
     return cards
 
 
-# Words too general to tell one card's topic from another's ("File or connection never closed")
+# Words too general to tell one card's topic from another's ("File or connection never closed"),
+# including everyday words a card's id or title happens to use ("The any type", "off-by-one")
 _TOPIC_STOPWORDS = {
     'from', 'with', 'into', 'that', 'this', 'than', 'used', 'uses', 'code', 'text', 'value', 'values', 'outside',
     'without', 'anyway', 'before', 'after', 'while', 'several', 'never', 'instead', 'built', 'missing', 'changes',
     'compared', 'something', 'check', 'checks', 'switched', 'kept',
+    'the', 'and', 'not', 'any', 'one', 'can', 'end', 'run', 'its', 'are', 'for', 'but', 'let', 'call', 'off',
+    'file', 'error', 'data', 'number', 'array', 'objects', 'written', 'caught',
 }
+
+# How many of another card's topic words the answer's prose must use to count as being about it
+_OTHER_TOPIC_MIN_WORDS = 2
 
 
 def _topic_words(card):
@@ -97,15 +103,26 @@ def _topic_words(card):
     return {w for w in re.findall(r'[a-z]+', text) if len(w) >= 3 and w not in _TOPIC_STOPWORDS}
 
 
+def _words(text):
+    return set(re.findall(r'[a-z]+', text.lower().replace('-', ' ')))
+
+
+def _prose(answer):
+    """The answer without its code: fenced blocks and `inline` code"""
+    return re.sub(r'`[^`\n]*`', ' ', re.sub(r'```.*?(```|$)', ' ', answer, flags=re.S))
+
+
 def _about_another_topic(answer, card, cards):
     """
     Whether the answer talks about another finding's topic and not this card's. An answer
-    that names no topic (only code, say) is given the benefit of the doubt.
+    that names no topic (only code, say) is given the benefit of the doubt: only the prose
+    counts towards another topic, and it must use at least two of that topic's words.
     """
-    words = set(re.findall(r'[a-z]+', answer.lower().replace('-', ' ')))
-    if _topic_words(card) & words:
+    if _topic_words(card) & _words(answer):
         return False
-    return any(other.get('id') != card.get('id') and _topic_words(other) & words for other in cards)
+    prose = _words(_prose(answer))
+    return any(other.get('id') != card.get('id') and len(_topic_words(other) & prose) >= _OTHER_TOPIC_MIN_WORDS
+               for other in cards)
 
 
 def with_card_sources(answer, question, docs):
