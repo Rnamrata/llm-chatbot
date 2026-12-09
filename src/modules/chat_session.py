@@ -309,10 +309,27 @@ class ChatSession:
         return self._summary(session_id, session)
 
     def add_source(self, session_id, source):
-        """Adds one source to a chat's own sources (a file or link added from the chat)"""
+        """
+        Adds one source to a chat's own sources (a file or link added from the chat).
+        A chat on every source (no list of its own) keeps the sources its answers have
+        cited so far, so adding a file mid-chat doesn't narrow it to that file alone.
+        """
         session = self.sessions.get(session_id)
         current = session['sources'] if session else []
+        if session and not current:
+            current = self._cited_sources(session)
         return self.set_sources(session_id, current + [source])
+
+    def _cited_sources(self, session):
+        """The sources a chat's answers have cited, in the order first cited, if still in Sources"""
+        in_library = {s['source'] for s in self.library.list()['sources'] if s.get('source') and s['status'] == 'ready'}
+        cited = []
+        for message in session['messages']:
+            for s in message.get('sources', []):
+                src = (s.get('metadata') or {}).get('source')
+                if src in in_library and src not in cited:
+                    cited.append(src)
+        return cited
 
     def update_session(self, session_id, pinned=None, title=None):
         """

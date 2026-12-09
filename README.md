@@ -36,7 +36,7 @@ A production-ready **Retrieval-Augmented Generation (RAG)** chatbot system that 
 - 🚀 **Automatic Pipeline** - One-call upload to storage
 - 💾 **Saved Sessions** - Chats and code reviews are saved to disk with a title, type and pin, so they survive a restart
 - 📝 **Overviews** - "Summarize this" answers at once from an overview of each source (what it is, then its key topics), written in the background when the source is added
-- 📚 **A chat's own sources** - A chat can answer from chosen sources only; a file or link added from a chat joins it, and one already in Sources is reused instead of stored twice
+- 📚 **A chat's own sources** - A chat can answer from chosen sources only; a file or link added from a chat joins it (a chat on every source keeps the sources its answers have cited, plus the new one), and one already in Sources is reused instead of stored twice
 
 ### Technical Features
 - 🏗️ **Modular Architecture** - Clean separation of concerns
@@ -214,7 +214,7 @@ Web pages added before the cleaning was introduced keep their menus and footers;
 | `/upload/youtube` | POST | `{"url": "...", "session_id": "..."}` | Transcribe YouTube video. A link already in Sources is reused without downloading it again |
 | `/upload/web` | POST | `{"url": "...", "session_id": "..."}` | Scrape a web page and store its readable text, without menus, footers, banners and "related articles". A link already in Sources is reused |
 
-With a `session_id`, the source joins that chat's own sources (see `/chat/session/{id}/sources`). Every upload answers with the stored `source` (`id`, `name`, `type`, `chunks`).
+With a `session_id`, the source joins that chat's own sources (see `/chat/session/{id}/sources`). A chat on every source (no list of its own) first takes the sources its answers have cited so far, so adding a file mid-chat doesn't narrow it to that file alone; a chat with no answers yet gets just the new source. Every upload answers with the stored `source` (`id`, `name`, `type`, `chunks`), and with a `session_id` also `session_source_ids`: the ids of the sources that chat now answers from.
 | `/upload/code` | POST | `file: <code file>`, `session_id` | Upload code for review without attaching it to a chat session |
 
 ### Code Review Endpoints
