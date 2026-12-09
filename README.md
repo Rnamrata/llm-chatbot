@@ -214,9 +214,9 @@ Web pages added before the cleaning was introduced keep their menus and footers;
 | `/upload/file` | POST | `file: <file>`, `session_id` (optional) | Upload PDF/TXT/MD. The same file (same name and content) already in Sources is reused (`"reused": true`, nothing stored); the same name with new content replaces the older copy once the new one is stored (`"replaced": true`) |
 | `/upload/youtube` | POST | `{"url": "...", "session_id": "..."}` | Transcribe YouTube video. A link already in Sources is reused without downloading it again |
 | `/upload/web` | POST | `{"url": "...", "session_id": "..."}` | Scrape a web page and store its readable text, without menus, footers, banners and "related articles". A link already in Sources is reused |
+| `/upload/code` | POST | `file: <code file>`, `session_id` | Upload code for review without attaching it to a chat session |
 
 With a `session_id`, the source joins that chat's own sources (see `/chat/session/{id}/sources`). A chat on every source (no list of its own) first takes the sources its answers have cited so far, so adding a file mid-chat doesn't narrow it to that file alone; a chat with no answers yet gets just the new source. Every upload answers with the stored `source` (`id`, `name`, `type`, `chunks`), and with a `session_id` also `session_source_ids`: the ids of the sources that chat now answers from.
-| `/upload/code` | POST | `file: <code file>`, `session_id` | Upload code for review without attaching it to a chat session |
 
 ### Code Review Endpoints
 
@@ -323,6 +323,7 @@ The `summary` is built in code from the findings, so its counts always match the
 llm-chatbot/
 ├── main.py                     # Flask app entry point
 ├── requirements.txt            # Dependencies
+├── Dockerfile                  # The image (PyTorch CPU build for Whisper; Ollama stays on the host)
 ├── README.md                   # Documentation
 │
 ├── src/modules/
@@ -346,7 +347,8 @@ llm-chatbot/
 ├── pytest.ini                   # pytest configuration
 │
 ├── .github/workflows/
-│   └── ci.yml                   # Runs the tests on every pull request
+│   ├── ci.yml                   # Tests, builds and smoke-tests the image, publishes it from master
+│   └── promote.yml              # Moves the stable tag after an approval (production)
 │
 ├── tests/                       # Automated tests (pytest, fully mocked)
 │   ├── conftest.py
@@ -355,22 +357,29 @@ llm-chatbot/
 │   ├── test_document_processor.py
 │   ├── test_document_search.py
 │   ├── test_file_manager.py
+│   ├── test_overview_api.py
+│   ├── test_overview_chat.py
+│   ├── test_overview_questions.py
+│   ├── test_overviews.py
 │   ├── test_review_client.py
 │   ├── test_review_context.py
 │   ├── test_review_details.py
 │   ├── test_review_summary.py
 │   ├── test_sessions.py
+│   ├── test_source_focus.py
+│   ├── test_source_overview.py
 │   ├── test_sources.py
 │   └── test_vector_store.py
 │
 ├── scripts/
+│   ├── docker-smoke-test.sh     # Checks a built image (CI runs it)
 │   ├── reembed.py               # Re-embeds stored chunks after an embedding change
 │   └── smoke_test.py            # Manual smoke test (needs real servers running)
 │
 ├── uploads/                    # Uploaded files
 │   └── media/                  # YouTube audio
 │
-├── data/                       # Saved chat sessions (sessions.json)
+├── data/                       # Saved chat sessions (sessions.json) and overviews (overviews.json)
 │
 └── chroma_db/                  # Vector database
 ```
