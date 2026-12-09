@@ -442,7 +442,11 @@ The same tests run on every pull request and push to `master` through GitHub Act
 the speech model is loaded the first time a YouTube upload needs it and no test transcribes audio.
 CI also builds the Docker image and smoke-tests it (`scripts/docker-smoke-test.sh`). After a merge
 into `master` it publishes the image for amd64 and arm64 as `ghcr.io/rnamrata/llm-chatbot:edge`;
-a version tag such as `v0.1.0` also publishes `0.1.0`, `0.1` and `latest`.
+a version tag such as `v0.1.0` also publishes `0.1.0`, `0.1` and `latest`, and every image from
+`master` is tagged with its commit, `sha-<short id>`. After that CI run, `.github/workflows/promote.yml`
+waits for approval in the `production` environment and then moves the `stable` tag to the tested
+image, without building it again; run it by hand with an older commit to roll back. Servers that
+follow `stable` update themselves and roll back an unhealthy image (chatbot-frontend's `deploy/`).
 
 ### Manual Smoke Test (needs Ollama + this server running)
 ```bash

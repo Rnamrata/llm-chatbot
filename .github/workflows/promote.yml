@@ -1,0 +1,87 @@
+name: Promote to production
+
+# Puts a tested image in production: moves the image's `stable` tag to the image CI published for
+# one commit (tag sha-<short id>). Nothing is rebuilt, so production runs exactly what CI tested.
+#
+# - After every successful CI run on master, a run starts and waits for approval in the
+#   `production` environment (Settings > Environments: the required reviewer approves it). Only
+#   the newest one waits: an older run still waiting is cancelled.
+# - Run it by hand (Actions > Promote to production > Run workflow) with an older commit to roll
+#   production back to it.
+#
+# Servers that follow `stable` (deploy/lens-update.sh in chatbot-frontend) pick the change up
+# within minutes, and put the previous images back if the new ones aren't healthy.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit to put in production (full or short id). Leave empty for the latest on master
+        required: false
+        default: ''
+
+concurrency:
+  group: promote-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    name: promote to stable
+    # A push to master that passed CI (not a pull request, not a release tag), or a run by hand
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'master')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Work out the commit and image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.commit }}
+          TESTED: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          if [ -n "$TESTED" ]; then
+            sha="$TESTED"
+          else
+            sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${ASKED:-master}" --jq .sha)"
+          fi
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          echo "FROM_TAG=sha-${sha:0:7}" >> "$GITHUB_ENV"
+
+      - name: Log in to the registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Every platform of the image (amd64 and arm64) gets the tag, by digest: no rebuild.
+      - name: Point stable at the tested image
+        run: |
+          if ! docker buildx imagetools inspect "${IMAGE}:${FROM_TAG}" > /dev/null; then
+            echo "There is no image ${IMAGE}:${FROM_TAG}: CI publishes one for each commit pushed to master." >&2
+            exit 1
+          fi
+          docker buildx imagetools create --tag "${IMAGE}:stable" "${IMAGE}:${FROM_TAG}"
+          digest="$(docker buildx imagetools inspect "${IMAGE}:stable" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          {
+            echo "### Production: ${FROM_TAG}"
+            echo ""
+            echo "\`${IMAGE}:stable\` now points to the image of ${SHA} (\`${digest}\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
