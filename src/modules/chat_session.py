@@ -523,7 +523,7 @@ class ChatSession:
             # Ask Lens reads the whole review: the numbered file and every finding
             return ReviewContextRetriever(vector_store=self.vector_store, review_id=session['review_id'], k=k)
         # A document chat searches the added sources only (or its own), each passage named
-        return DocumentRetriever(vector_store=self.vector_store, k=k, sources=session['sources'])
+        return DocumentRetriever(vector_store=self.vector_store, k=k, sources=session['sources'], library=self.library)
 
     def _chain(self, session):
         """The session's chain, built from its saved messages the first time it is needed"""

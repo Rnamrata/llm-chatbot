@@ -88,40 +88,94 @@ def sources_named_in(answer, documents):
     return of_kind or list(documents)
 
 
+def sources_asked_about(question, sources):
+    """
+    The sources a question is about, of those a chat can read (items with 'source', 'name' and
+    'type'): the ones it names ("in Prompt Engineering for LLMs"), else the ones of the kind
+    it mentions ("in the pdf", "the video"). [] when it points at none, or at all of them.
+    """
+    text = (question or '').lower()
+    named = [s for s in sources if any(form in text for form in _name_forms(s['name']))]
+    if not named:
+        kinds = {kind for kind, words in KIND_WORDS.items() if words.search(text)}
+        named = [s for s in sources if _kind({'type': s['type'], 'source': s['source']}) in kinds]
+    return named if len(named) < len(sources) else []
+
+
+def _filter(sources):
+    if not sources:
+        return DOCUMENT_FILTER
+    return {'$and': [DOCUMENT_FILTER, {'source': {'$in': list(sources)}}]}
+
+
 class DocumentRetriever(BaseRetriever):
     """
     Searches the added sources only, and names each passage's source. A chat that has
-    its own sources searches just those; one without searches every source.
+    its own sources searches just those; one without searches every source. A question
+    that names a source, or its kind ("the pdf"), searches only that source.
     """
     vector_store: Any = None
     k: int = config.RETRIEVAL_K
     sources: List[str] = []
+    # Lists the sources with their names, to find the ones a question names (None: never narrow)
+    library: Any = None
+    margin: float = config.SOURCE_MATCH_MARGIN
 
     @property
     def filter(self):
-        if not self.sources:
-            return DOCUMENT_FILTER
-        return {'$and': [DOCUMENT_FILTER, {'source': {'$in': list(self.sources)}}]}
+        return _filter(self.sources)
 
     def _get_relevant_documents(self, query, *, run_manager=None):
-        if len(self.sources) < 2:
-            found = self.vector_store.get_retriever(k=self.k, filter=self.filter).invoke(query)
+        sources = self._sources_for(query)
+        if len(sources) < 2:
+            found = self.vector_store.get_retriever(k=self.k, filter=_filter(sources)).invoke(query)
         else:
-            found = self._from_each_source(query)
+            found = self._from_each_source(query, sources)
         return [
             Document(page_content=d.page_content, metadata={**d.metadata, 'source_label': source_label(d.metadata)})
             for d in found
         ]
 
-    def _from_each_source(self, query):
+    def _sources_for(self, query):
+        """The chat's sources, or the ones of them the question is about"""
+        if self.library is None:
+            return list(self.sources)
+        usable = [s for s in self.library.list()['sources'] if s.get('source') and s.get('status') == 'ready']
+        if self.sources:
+            usable = [s for s in usable if s['source'] in self.sources]
+        asked = sources_asked_about(query, usable)
+        return [s['source'] for s in asked] if asked else list(self.sources)
+
+    def _from_each_source(self, query, sources):
         """
         A chat with several sources of its own reads from each of them: every source gets a
         share of the passages (at least one), and the rest go to the best matches overall.
         Ranked in one list, a 971-passage book filled all 8 places for a general question,
         and a 94-passage video chosen with it was never read.
+
+        Only sources close to the question share the passages: one whose best passage is
+        further than `margin` from the best match overall is left out. A question about one
+        source had the others' passages read and shown as its sources; now that source gets
+        all the places.
         """
         store = self.vector_store.vectorstore
-        share = max(1, self.k // len(self.sources))
+
+        def from_source(source, k):
+            return store.similarity_search_with_score(query, k=k, filter={'$and': [DOCUMENT_FILTER, {'source': source}]})
+
+        share = max(1, self.k // len(sources))
+        first = {source: from_source(source, share) for source in sources}
+        first = {source: hits for source, hits in first.items() if hits}
+        if not first:
+            return []
+        best = min(hits[0][1] for hits in first.values())
+        close = [source for source in sources if source in first and first[source][0][1] <= best + self.margin]
+        if len(close) == 1:
+            return self.vector_store.get_retriever(k=self.k, filter=_filter(close)).invoke(query)
+
+        if len(close) < len(sources):
+            share = max(1, self.k // len(close))
+            first = {source: from_source(source, share) for source in close}
         picked = []
         seen = set()
 
@@ -132,11 +186,11 @@ class DocumentRetriever(BaseRetriever):
                     seen.add(key)
                     picked.append((doc, score))
 
-        for source in self.sources:
-            keep(store.similarity_search_with_score(query, k=share, filter={'$and': [DOCUMENT_FILTER, {'source': source}]}))
+        for source in close:
+            keep(first[source])
         if len(picked) < self.k:
-            keep(store.similarity_search_with_score(query, k=self.k, filter=self.filter)[: self.k])
-            picked = picked[: max(self.k, len(self.sources))]
+            keep(store.similarity_search_with_score(query, k=self.k, filter=_filter(close))[: self.k])
+            picked = picked[: max(self.k, len(close))]
 
         picked.sort(key=lambda hit: hit[1])  # Chroma scores are distances: closest first
         return [doc for doc, _ in picked]
