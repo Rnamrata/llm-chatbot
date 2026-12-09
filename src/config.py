@@ -56,6 +56,10 @@ CHROMA_PERSIST_DIR = _path("CHROMA_PERSIST_DIR", "./chroma_db")
 CHROMA_COLLECTION = os.getenv("CHROMA_COLLECTION", "my_documents")
 # Passages a document chat reads per question. 5 left answers ranked just below the top out.
 RETRIEVAL_K = int(os.getenv("RETRIEVAL_K", 8))
+# With several sources, a source's passages are only read if they are this close to the best
+# match (Chroma distance; nomic-embed-text puts sources a question is about within ~0.05 of the
+# best, and unrelated ones 0.3 or more further away)
+SOURCE_MATCH_MARGIN = float(os.getenv("SOURCE_MATCH_MARGIN", 0.25))
 # Chunks embedded per request to Ollama. A whole book in one request means one dropped
 # connection loses the upload; smaller batches are retried on their own.
 EMBED_BATCH_SIZE = int(os.getenv("EMBED_BATCH_SIZE", 64))
