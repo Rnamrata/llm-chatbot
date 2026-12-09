@@ -526,7 +526,7 @@ Everything runs on small local models, so answers are useful but not always righ
 - [ ] Streaming responses
 - [x] Document deletion, and replacing a file by adding it again with new content
 - [ ] Export conversations
-- [ ] Docker containerization
+- [x] Docker containerization
 - [ ] Analytics dashboard
 
 ---
