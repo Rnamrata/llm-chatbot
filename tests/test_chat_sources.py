@@ -187,6 +187,71 @@ def test_a_link_added_from_a_chat_joins_its_sources(client, monkeypatch):
     assert client.get('/chat/history/c1').get_json()['source_ids'] == [body['source']['id']]
 
 
+def _answered_from(session_id, *cited):
+    """A chat on every source whose earlier answer cited these sources"""
+    import main
+    from datetime import datetime
+    main.chat_manager.create_session(session_id)
+    main.chat_manager.sessions[session_id]['messages'] += [
+        {'role': 'user', 'content': 'What do they say?', 'timestamp': datetime.now()},
+        {'role': 'assistant', 'content': 'They agree.', 'timestamp': datetime.now(),
+         'sources': [{'content': '…', 'metadata': {'source': src}} for src in cited]},
+    ]
+
+
+def test_a_file_added_to_a_chat_on_every_source_keeps_the_sources_its_answers_used(client):
+    _add('notes.pdf', 'Gradient descent lowers the loss.')
+    _add('book.pdf', 'Chapter one is about trust.')
+    _add('unused.pdf', 'Never cited.')
+    _answered_from('c1', 'book.pdf', 'notes.pdf', 'book.pdf', 'deleted.pdf')
+
+    body = _upload(client, 'new.txt', b'A brand new file.', session_id='c1').get_json()
+
+    ids = _ids(client)
+    expected = [ids['book.pdf'], ids['notes.pdf'], ids['new.txt']]
+    assert client.get('/chat/history/c1').get_json()['source_ids'] == expected
+    assert body['session_source_ids'] == expected  # so the chat's page shows the same list
+
+
+def test_a_link_added_to_a_chat_on_every_source_keeps_the_sources_its_answers_used(client, monkeypatch):
+    import main
+
+    def fake_web_upload(url):
+        _add(url, 'A page about trust.', doc_type='web', title='Trust')
+        return {'success': True, 'chunks_created': 1}
+    monkeypatch.setattr(main.file_manager, 'webFileUpload', fake_web_upload)
+    _add('book.pdf', 'Chapter one is about trust.')
+    _answered_from('c1', 'book.pdf')
+
+    body = client.post('/upload/web', json={'url': 'https://example.com/t', 'session_id': 'c1'}).get_json()
+
+    ids = _ids(client)
+    assert body['session_source_ids'] == [ids['book.pdf'], ids['https://example.com/t']]
+
+
+def test_a_source_already_in_sources_added_to_a_chat_on_every_source_keeps_the_cited_ones(client):
+    _add('book.pdf', 'Chapter one is about trust.')
+    _upload(client, 'old.txt', b'Added earlier.')
+    _answered_from('c1', 'book.pdf')
+
+    body = _upload(client, 'old.txt', b'Added earlier.', session_id='c1').get_json()
+
+    ids = _ids(client)
+    assert body['reused'] is True
+    assert body['session_source_ids'] == [ids['book.pdf'], ids['old.txt']]
+
+
+def test_a_file_added_to_a_chat_with_its_own_sources_joins_them(client):
+    _add('notes.pdf', 'Gradient descent lowers the loss.')
+    _add('book.pdf', 'Chapter one is about trust.')
+    ids = _ids(client)
+    client.put('/chat/session/c1/sources', json={'source_ids': [ids['notes.pdf']]})
+
+    body = _upload(client, 'new.txt', b'A brand new file.', session_id='c1').get_json()
+
+    assert body['session_source_ids'] == [ids['notes.pdf'], _ids(client)['new.txt']]
+
+
 # ---------- the same source added twice ----------
 
 def test_the_same_file_added_again_is_reused_not_stored_twice(client):

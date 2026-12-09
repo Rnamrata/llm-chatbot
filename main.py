@@ -115,16 +115,25 @@ def _add_link(url, doc_type, upload):
 
 def _reuse(existing, session_id):
     """The answer for a source that is already in Sources: nothing is stored again"""
-    if session_id:
-        chat_manager.add_source(session_id, existing['source'])
-    return jsonify({
+    result = {
         'success': True,
         'reused': True,
         'message': 'Already in your sources',
         'chunks_created': 0,
         'source': existing,
         'session_id': session_id,
-    }), 200
+    }
+    if session_id:
+        _join_chat(result, session_id, existing['source'])
+    return jsonify(result), 200
+
+
+def _join_chat(result, session_id, source):
+    """The source joins the chat it was added from; the response says what the chat now answers from"""
+    session = chat_manager.add_source(session_id, source)
+    result['session_id'] = session_id
+    if session:
+        result['session_source_ids'] = session['source_ids']
 
 
 def _track_upload(source, name, doc_type, upload, session_id=None, replaces=()):
@@ -149,8 +158,7 @@ def _track_upload(source, name, doc_type, upload, session_id=None, replaces=()):
         vector_store.vectorstore.delete(ids=list(replaces))
         result['replaced'] = True
     if session_id:
-        chat_manager.add_source(session_id, source)
-        result['session_id'] = session_id
+        _join_chat(result, session_id, source)
 
     # Its overview is written in the background, ready by the time someone asks
     overviews.queue(source)
